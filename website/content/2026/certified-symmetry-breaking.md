@@ -52,14 +52,15 @@ The following figures depict a few examples of symmetry.
 
 <figure>
     <img src="./coloring.svg" alt="A 3-colored graph, colored in 12 different ways." style="display: block; margin: 1 em auto;">
-    <figcaption>Figure 4: Colorings of a 4-vertex graph. Because the colors are symmetric with each other, there are 12 ways to 3-color this graph. Image source: <a href="https://en.wikipedia.org/wiki/Graph_coloring#/media/File:Graph_with_all_three-colourings_2.svg">Wikimedia Commons.</a></figcaption>
+    <figcaption>Figure 4: The 12 possible 3-colorings of a particular 4-vertex graph. There are only two non-isomorphic ways to color the graph - can you spot them? Image source: <a href="https://en.wikipedia.org/wiki/Graph_coloring#/media/File:Graph_with_all_three-colourings_2.svg">Wikimedia Commons.</a></figcaption>
 </figure>
 
 ---
 
 However,
+despite its beauty,
 symmetry isn't always nice to have.
-Sometimes we want to solve a problem that doesn't seem to have a succinct, elegant proof,
+Sometimes we want to solve a problem that doesn't seem to have a succinct and elegant proof,
 no matter how hard we think about it,
 and the best we can do is reduce the problem to a lot of case splits.
 (The [four-color theorem](https://en.wikipedia.org/wiki/Four_color_theorem) comes to mind.)
@@ -85,15 +86,13 @@ One idea is to modify our algorithm to be aware of the symmetries involved.
 Unfortunately,
 it is hard in general to compute symmetries on relational structures like graphs.
 (One common kind of symmetry-detection problem,
-the [graph isomorphism problem](https://en.wikipedia.org/wiki/Graph_isomorphism_problem)
+the [graph isomorphism problem](https://en.wikipedia.org/wiki/Graph_isomorphism_problem),
 is an NP-*intermediate* problem,
-with a complexity that appears harder than P but less hard than NP-complete problems.)
+with a complexity that appears harder than P but easier than NP-complete problems.)
 What's more,
-the task of computing symmetries is even harder when using certain algorithms,
-such as conflict-driven clause learning (CDCL)
-and other counterexample-guided approaches,
-that characteristically add and remove constraints during solving,
-as this approach may destroy any underlying symmetries.
+the task of computing symmetries is incompatible with several popular constraint solving techniques,
+such as conflict-driving clause learning (CDCL) for SAT solving,
+since these approaches often change the underlying set of symmetries during solving.
 For instance,
 to use the graph coloring example from before,
 if we learn that \\( v \\) being red implies that another vertex \\( u \\) must be green,
@@ -125,7 +124,7 @@ I will present some new symmetry-breaking techniques with exactly those properti
 After a short introduction,
 I will discuss how our lightweight techniques break common symmetries,
 how we certify the symmetry-breaking clauses that we add,
-and how well we outperform other state-of-the-art techniques. 
+and how we outperform other state-of-the-art techniques. 
 
 These techniques were initially developed by
 my advisor [Marijn Heule](https://www.cs.cmu.edu/~mheule/)
@@ -148,11 +147,13 @@ do check them out!
 Our work targets the Boolean satisfiability (SAT) problem,
 so let's start with a quick review of SAT solving.
 The goal of a *SAT solver* is to find a truth assignment \\( \tau \\)
-that satisfies a given propositional formula \\( F \\).
+that satisfies a given propositional formula \\( F \\)
+over a set of Boolean variables.
 In modern SAT solving,
 \\( F \\) is almost always in *conjunctive normal form* (CNF),
 meaning that it is an AND of *clauses*,
-each of which is an OR of Boolean *literals*:
+each of which is an OR of Boolean *literals*,
+which are positive (\\(\ell\\)) and negative (\\(\overline{\ell}\\)) versions of an underlying Boolean variable:
 \\[
     F = \bigwedge_{i = 1}^{n} C_i \ =\ \bigwedge_{i = 1}^{n} \( \bigvee_{\ell \in C_i} \ell\ \).
 \\]
@@ -204,18 +205,15 @@ you only need to know two things.
 First,
 the main goal of a DRAT proof is to add so-called *redundant* clauses to a formula.
 A clause \\( C \\) is redundant if adding it to the formula \\( F \\) won't affect its satisfiability,
-meaning if \\( F \\) is satisfiable,
+meaning that if \\( F \\) is satisfiable,
 then so is \\( F \land C \\).
 Thus,
 the job of a DRAT proof checker is to validate each addition step in the order in which they appear in the proof,
 such that \\( C_1 \\) is redundant for \\( F \\),
 \\( C_2 \\) is redundant for \\( F \land C_1 \\),
 and so on.
-Usually,
-but not always,
+In a proof of unsatisfiability,
 the proof ends by adding the empty clause \\( \bot \\) to the formula.
-Since \\( \bot \\) is trivially unsatisfiable,
-this means the original formula \\( F \\) is also unsatisfiable.
 In this article,
 we will use DRAT proofs to double-check the validity of our symmetry-breaking clauses.
 (More specifically,
@@ -237,8 +235,8 @@ even if the tool itself contains bugs.
 Now that we've covered the basics of SAT solving,
 let's talk about symmetry.
 A *(syntactic) symmetry* \\( \sigma \\) of a CNF formula \\( F \\) is a permutation of its literals that respects Boolean negation
-(i.e., \\( \sigma (\overline{\ell}) = \lnot \sigma (\ell) \\))
-and where \\( \sigma \\) maps \\( F \\) back to itself.
+(i.e., \\( \sigma (\overline{\ell}) = \lnot \sigma (\ell) \\)),
+such that \\( \sigma \\) maps \\( F \\) back to itself.
 
 For example,
 consider the following formula and its symmetry:
@@ -266,7 +264,10 @@ where literals are connected to their negations
 and to nodes representing the clauses in which they appear.
 The green arrows show the action of the symmetry \\( \sigma \\) when applied to \\( F \\).
 The diagram on the right shows the *orbits* of the literals,
-with the different colors showing where each literal could go under repeated applications of \\( \sigma \\).
+with the different colors showing where each literal and clause could go under repeated applications of \\( \sigma \\).
+In particular,
+the blue clause nodes map to each other under \\( \sigma \\),
+whereas the green clause node stays put.
 
 <div style="display: flex; gap: 50px; justify-content: center;">
     <img src="./symmetry-graph-arrows.svg" alt="First image" style="width: 35%; height: auto;">
@@ -303,7 +304,7 @@ and our algorithm emits DRAT proofs so that external proof-checking tools can do
 Orbitopal fixing is based on a technique of the same name from the mixed-integer programming (MIP) community.
 The goal of orbitopal fixing is to break symmetries in a matrix of literals that admits *row symmetry*.
 By strategically swapping the rows around,
-we can add quite a few unit clauses to our formula.
+we can break quite a few symmetries.
 
 For orbitopal fixing to work,
 we need two things:
@@ -315,7 +316,7 @@ each with the property that \\( \ell_{i, j} \\) appear nowhere else in \\( F \\)
 Orbitopal fixing is powered by the following observation about ULCs (which we do not prove, and leave as an easy exercise to the reader):
 if \\( F \\) is satisfiable,
 then there exists a satisfying truth assignment for \\( F \\) that satisfies each of its ULCs with exactly one literal.
-This allows us to treat the columns of the matrix \\( M \\) as if they contain only one literal that evaluates to true.
+This allows us to treat the columns of the matrix \\( M \\) as if they contain exactly one literal that evaluates to true.
 
 If these two conditions are met,
 then we may fix the bottom-right literal \\( \ell_{m, 1} \\) to true
@@ -376,13 +377,16 @@ also coming from the mixed-integer programming community,
 and clausal and negation fixing being special cases of SST cuts.
 
 The idea behind SST cuts is simple:
-for any *orbit* of literals \\( O_{\Gamma} (\ell) \\)
-stemming from a particular literal \\( \ell \\),
-we can add a set of binary clauses to the formula
-to make \\( \ell \\) be the lexicographically smallest literal in its orbit.
-In other words,
-we can add constraints so that if \\( \ell \\) is true,
-then all other literals in \\( O_{\Gamma} (\ell) \\) must be true as well.
+for any *orbit* of symmetric literals \\( O_{\Gamma} (\ell) \\)
+stemming from a particular literal \\( \ell \\) and a base set of symmetries \\( \Gamma \\),
+we can add constraints to make \\( \ell \\) be the lexicographically smallest (or largest) literal in its orbit.
+Intuitively,
+if \\( O_{\Gamma} (\ell) \\) is a set of symmetric literals containing \\( \ell \\),
+then we can break the symmetry by declaring that one literal in particular,
+\\( \ell \\),
+is the smallest (or largest) literal in the set.
+This means that if \\( \ell \\) is true (false, respectively),
+then every other literal in the set must also be true (false).
 
 More formally,
 if \\( \Gamma \\) is a sub-group of the symmetries of a CNF formula \\( F \\),
@@ -398,24 +402,22 @@ we can add the following set of SST clauses to the formula:
 Note that in propositional logic,
 the clause \\( (\overline{\ell} \vee \ell') \\) is equivalent to \\( \ell \Rightarrow \ell' \\),
 and also to \\( \lnot \ell' \Rightarrow \lnot \ell \\).
-
-All this to say,
-since all the literals in \\( O_{\Gamma} (\ell) \\) are all symmetric with each other,
-then they're either all true or all false.
-Thus,
-we can arbitrarily pick one literal to act as the "signal" for whether the entire orbit should be true;
-the clauses in \\( \text{SST} (\ell) \\) enforce that propositionally.
+These binary clauses encode \\( \ell \\) as a "signal" literal
+for whether the rest of the orbit should be true.
 
 Clausal fixing is a special case of SST cuts where the orbit contains an entire clause \\( C \\),
 i.e.,
 \\( C \subseteq O_{\Gamma} (\ell) \\).
-If the formula \\( F \\) is satisfiable,
+In other words,
+the literals of \\( C \\) are symmetric to each other.
+So if the formula \\( F \\) is satisfiable,
 then at least one of the literals in \\( C \\) will be set to true.
 And since all the literals in \\( C \\) are symmetric to each other,
 we can arbitrarily pick one and fix it as "the" true literal.
 We accomplish this in the DRAT proof by adding the SST cuts \\( \text{SST} (\overline{\ell}) \\)
 to make \\( \ell \\) the lexicographically largest literal in its orbit,
-and then using a propositional logic technique called *resolution* to derive the unit clause \\( ( \ell ) \\).
+and then we use a propositional logic technique called *resolution* to derive the unit clause \\( ( \ell ) \\),
+which has the added benefit of satisfying \\( C \\).
 
 Negation fixing is a different special case,
 where a literal's negation is also in its orbit
@@ -494,9 +496,6 @@ which tend to be more lightweight and stable than lex-leader constraints.
 We ran each symmetry-breaking tool on four benchmark suites.
 Three suites came from the annual [SAT competitions](https://satcompetition.github.io/),
 and the fourth contained hand-crafted families of highly-symmetric formulas.
-We ran our experiments on the [Bridges-2 cluster](https://www.psc.edu/resources/bridges-2/)
-at the [Pittsburgh Supercomputing Center](https://www.psc.edu).
-Every tool ran with a 5,000 second timeout.
 
 While our papers go into more depth about our experimental results,
 I'll summarize two key results here:
@@ -506,8 +505,10 @@ and the total number of formulas that were solved.
 First,
 here's a table with the average solving runtimes for each approach and benchmark suite.
 The numbers are in seconds.
-(Technically, the numbers are the PAR-2 scores, where a timeout or an error is penalized with twice the timeout,
-but you can think of them as pure solving runtimes.)
+(Technically, the numbers are PAR-2 scores,
+where a timeout or an error is penalized with twice the timeout,
+but you can think of them as pure solving runtimes.
+A lower number is better.)
 
 |   Suite         | Our algorithm | Base `satsuma` | BreakID | No symmetry breaking |
 |:----------------|--------------:|---------------:|--------:|---------------------:|
@@ -517,7 +518,8 @@ but you can think of them as pure solving runtimes.)
 | Synthetic       | **963.7**     | 3707.4         | 4211.5  | 6862.3               |
 
 Next,
-here's a table with the number of solved formulas in each suite.
+here's a table with the number of formulas solved by each technique in each suite.
+A higher number is better.
 
 |   Suite         | Our algorithm | Base `satsuma` | BreakID | No symmetry breaking |
 |:----------------|--------------:|---------------:|--------:|---------------------:|
@@ -529,7 +531,7 @@ here's a table with the number of solved formulas in each suite.
 Clearly,
 our algorithm performed the best,
 with 15% to 30% lower runtimes over not doing symmetry breaking at all,
-and a clear improvement in the number of solved formulas.
+and a marked improvement in the number of solved formulas.
 
 We end this section with another illustration of the effectiveness of our algorithm.
 Below is a scatter plot comparing solving runtimes with and without symmetry breaking.
@@ -537,7 +539,8 @@ Each point is a separate formula.
 The size of the dot indicates how much symmetry breaking was done,
 with a hollow mark indicating that no symmetry breaking was performed.
 Points below the \\( y = x \\) diagonal line indicate formulas that were faster to solve with symmetry breaking than without it.
-The cluster of points along the right edge of the plot are formulas that timed out without symmetry breaking,
+Pay special attention to the cluster of points along the right edge of the plot:
+these are formulas that timed out without symmetry breaking,
 but were solvable with symmetry breaking.
 
 <div style="display: flex; justify-content: center;">
@@ -547,19 +550,24 @@ but were solvable with symmetry breaking.
 # Conclusion
 
 In this article,
-we reviewed several new symmetry-breaking techniques that could break common symmetries in SAT formulas.
+we reviewed several new symmetry-breaking techniques that can break common symmetries in SAT formulas.
 These techniques are lightweight,
 compose nicely with formula simplification techniques and DRAT proof production,
 and perform well experimentally.
 When paired with standard CDCL SAT solvers,
-our techniques lead to overall improved SAT solving.
+our techniques lead to improved SAT solving.
 
 Future work includes incorporating lex-leader symmetry-breaking into our algorithm,
-since lex-leader approaches are complement our approach on a few classes of problems.
+since lex-leader approaches complement our approach on a few classes of problems.
 
-But overall,
+Overall,
 we hope that our work serves as an example that efficient symmetry breaking in SAT is possible,
 and that breaking symmetries in a CNF formula is a useful first step when solving hard SAT problems.
 Symmetry,
 while beautiful,
 does not need to be feared by SAT solvers after all.
+
+Once again,
+if you want more details, please see our papers here.
+- "[Orbitopal Fixing in SAT](https://crcodel.com/research/orbitopal_fixing.pdf)," in TACAS 2026; Distinguished paper award
+- "[Simplify, Order, Break, Repeat](https://doi.org/10.4230/LIPIcs.SAT.2026.4)," in SAT 2026; Best paper award
